@@ -1,0 +1,27 @@
+# vocb keybindings — copy to:
+#   $XDG_CONFIG_HOME/vocb/config.toml
+# (fallback: ~/.config/vocb/config.toml)
+#
+# The values below are the defaults. Remove a line to keep its default.
+# Enter and Esc in text inputs, Ctrl+C, and Esc as a prompt cancel are fixed.
+# See docs/keybindings.md for accepted key syntax and validation rules.
+
+[keys.normal]
+input = "i"
+search = "/"          # IDIOM MODE only
+next = "j"            # IDIOM MODE list
+previous = "k"        # IDIOM MODE list
+edit = "e"            # IDIOM MODE list
+delete = "d"          # IDIOM MODE list, asks for confirmation
+mode_previous = "H"
+mode_next = "L"
+help = "?"
+quit = "q"
+
+[keys.duplicate]
+edit = "e"            # edit the existing Vocab meaning
+cancel = "n"          # No: keep the existing entry and the draft
+
+[keys.delete]
+confirm = "y"         # delete the selected idiom permanently
+cancel = "n"          # No: keep the idiom

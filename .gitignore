@@ -1,0 +1,14 @@
+# Local proposal notes; not part of the repository
+/proposal-proyek---vocb-vocabulary-idiom-capture-buffer.md
+
+# Build and test output
+/vocb
+/dist/
+/result
+/result-*
+*.test
+coverage.out
+
+# Editor and OS noise
+.DS_Store
+*.swp
