@@ -1,8 +1,10 @@
 package notebook
 
 import (
+	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 func TestParseEntry(t *testing.T) {
@@ -70,6 +72,63 @@ func TestParseEntry(t *testing.T) {
 					tt.line, english, meaning, tt.wantEnglish, tt.wantMeaning)
 			}
 		})
+	}
+}
+
+type importRepo struct {
+	Repository
+	called bool
+	dryRun bool
+	result ImportResult
+}
+
+func (r *importRepo) Import(_ context.Context, _, _ []EntryInput, at time.Time, dryRun bool) (ImportResult, error) {
+	r.called = true
+	r.dryRun = dryRun
+	if at.IsZero() {
+		return ImportResult{}, errors.New("timestamp was not set")
+	}
+	return r.result, nil
+}
+
+func TestImportValidatesAndDelegates(t *testing.T) {
+	repo := &importRepo{result: ImportResult{VocabAdded: 1, IdiomsAdded: 2}}
+	nb := New(repo)
+
+	result, err := nb.Import(context.Background(),
+		[]EntryInput{{English: "run", Meaning: "berlari"}},
+		[]EntryInput{{English: "break the ice", Meaning: "mencairkan suasana"}},
+		true,
+	)
+	if err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	if !repo.called || !repo.dryRun {
+		t.Fatalf("repository call = %v, dryRun = %v", repo.called, repo.dryRun)
+	}
+	if result.VocabAdded != 1 || result.IdiomsAdded != 2 {
+		t.Fatalf("result = %#v", result)
+	}
+
+	repo.called = false
+	if _, err := nb.Import(context.Background(),
+		[]EntryInput{{English: "run", Meaning: "lari"}, {English: "walk", Meaning: "  "}},
+		nil, false,
+	); !errors.Is(err, ErrEmptyMeaning) {
+		t.Fatalf("empty meaning error = %v, want ErrEmptyMeaning", err)
+	}
+	if repo.called {
+		t.Fatal("invalid import must not reach the repository")
+	}
+
+	if _, err := nb.Import(context.Background(),
+		[]EntryInput{{English: "  ", Meaning: "kosong"}},
+		nil, false,
+	); !errors.Is(err, ErrEmptyEnglish) {
+		t.Fatalf("empty English error = %v, want ErrEmptyEnglish", err)
+	}
+	if repo.called {
+		t.Fatal("invalid import must not reach the repository")
 	}
 }
 

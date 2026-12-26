@@ -151,6 +151,153 @@ func TestVocabExactUniqueAndMeaningUpdate(t *testing.T) {
 	}
 }
 
+func TestImportSkipsExactVocabDuplicatesAndKeepsAllIdioms(t *testing.T) {
+	st, _ := openTestStore(t)
+	ctx := context.Background()
+	at := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
+
+	first, err := st.Import(ctx,
+		[]notebook.EntryInput{
+			{English: "run", Meaning: "berlari"},
+			{English: "Run", Meaning: "berlari"},
+			{English: "run", Meaning: "lari"},
+		},
+		[]notebook.EntryInput{
+			{English: "break the ice", Meaning: "mencairkan suasana"},
+			{English: "break the ice", Meaning: "membuka pembicaraan"},
+		},
+		at, false,
+	)
+	if err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	if first.VocabAdded != 2 || first.VocabSkipped != 1 || first.IdiomsAdded != 2 {
+		t.Fatalf("first import result = %#v", first)
+	}
+
+	// Importing the same document again skips every exact Vocab match but
+	// appends the idioms again.
+	second, err := st.Import(ctx,
+		[]notebook.EntryInput{
+			{English: "run", Meaning: "diabaikan"},
+			{English: "Run", Meaning: "diabaikan"},
+		},
+		[]notebook.EntryInput{
+			{English: "break the ice", Meaning: "membuka pembicaraan"},
+		},
+		at.Add(time.Minute), false,
+	)
+	if err != nil {
+		t.Fatalf("second Import: %v", err)
+	}
+	if second.VocabAdded != 0 || second.VocabSkipped != 2 || second.IdiomsAdded != 1 {
+		t.Fatalf("second import result = %#v", second)
+	}
+
+	count, err := st.CountVocab(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count != 2 {
+		t.Fatalf("vocab count = %d, want 2", count)
+	}
+	// Existing meaning must not be overwritten by an import.
+	existing, duplicate, err := st.InsertVocab(ctx, "run", "probe", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !duplicate || existing.Meaning != "berlari" {
+		t.Fatalf("run meaning = %q duplicate=%v, want berlari/true", existing.Meaning, duplicate)
+	}
+
+	idioms, err := st.ListIdioms(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(idioms) != 3 {
+		t.Fatalf("idiom count = %d, want 3", len(idioms))
+	}
+}
+
+func TestImportDryRunRollsBack(t *testing.T) {
+	st, _ := openTestStore(t)
+	ctx := context.Background()
+	at := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
+
+	vocab := []notebook.EntryInput{{English: "run", Meaning: "berlari"}}
+	idioms := []notebook.EntryInput{{English: "break the ice", Meaning: "mencairkan suasana"}}
+
+	preview, err := st.Import(ctx, vocab, idioms, at, true)
+	if err != nil {
+		t.Fatalf("dry-run Import: %v", err)
+	}
+	if preview.VocabAdded != 1 || preview.VocabSkipped != 0 || preview.IdiomsAdded != 1 {
+		t.Fatalf("preview result = %#v", preview)
+	}
+	count, err := st.CountVocab(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := st.ListIdioms(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 || len(listed) != 0 {
+		t.Fatalf("dry-run wrote data: vocab=%d idioms=%d", count, len(listed))
+	}
+
+	applied, err := st.Import(ctx, vocab, idioms, at, false)
+	if err != nil {
+		t.Fatalf("real Import: %v", err)
+	}
+	if applied != preview {
+		t.Fatalf("applied result = %#v, want %#v", applied, preview)
+	}
+	count, err = st.CountVocab(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err = st.ListIdioms(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 || len(listed) != 1 {
+		t.Fatalf("after import: vocab=%d idioms=%d, want 1 and 1", count, len(listed))
+	}
+}
+
+func TestImportIsAtomic(t *testing.T) {
+	st, _ := openTestStore(t)
+	ctx := context.Background()
+
+	// The second row violates the non-empty English constraint. The first row
+	// must be rolled back with it.
+	_, err := st.Import(ctx,
+		[]notebook.EntryInput{
+			{English: "valid", Meaning: "valid"},
+			{English: "", Meaning: "invalid"},
+		},
+		[]notebook.EntryInput{
+			{English: "break the ice", Meaning: "mencairkan suasana"},
+		},
+		time.Now(), false,
+	)
+	if err == nil {
+		t.Fatal("expected constraint error")
+	}
+	count, err := st.CountVocab(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := st.ListIdioms(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 || len(listed) != 0 {
+		t.Fatalf("failed import left data behind: vocab=%d idioms=%d", count, len(listed))
+	}
+}
+
 func TestIdiomsAllowDuplicatesAndSupportManagement(t *testing.T) {
 	st, _ := openTestStore(t)
 	ctx := context.Background()

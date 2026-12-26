@@ -8,6 +8,7 @@ package notebook
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -44,6 +45,19 @@ type CaptureResult struct {
 	Duplicate bool
 }
 
+// EntryInput is a validated English/meaning pair waiting to be imported.
+type EntryInput struct {
+	English string
+	Meaning string
+}
+
+// ImportResult reports what a bulk import added and skipped.
+type ImportResult struct {
+	VocabAdded   int
+	VocabSkipped int
+	IdiomsAdded  int
+}
+
 // Repository is the persistence contract used by Notebook.
 type Repository interface {
 	InsertVocab(ctx context.Context, english, meaning string, at time.Time) (entry VocabEntry, duplicate bool, err error)
@@ -54,6 +68,8 @@ type Repository interface {
 	ListIdioms(ctx context.Context) ([]IdiomEntry, error)
 	UpdateIdiom(ctx context.Context, id int64, english, meaning string) (IdiomEntry, error)
 	DeleteIdiom(ctx context.Context, id int64) error
+
+	Import(ctx context.Context, vocab, idioms []EntryInput, at time.Time, dryRun bool) (ImportResult, error)
 }
 
 // Notebook applies the capture rules on top of a Repository.
@@ -153,6 +169,33 @@ func (n *Notebook) UpdateIdiom(ctx context.Context, id int64, line string) (Idio
 // DeleteIdiom removes an idiom permanently.
 func (n *Notebook) DeleteIdiom(ctx context.Context, id int64) error {
 	return n.repo.DeleteIdiom(ctx, id)
+}
+
+// Import adds a bulk batch of entries. Vocab duplicates are skipped by the
+// repository; idioms are always appended. When dryRun is true the repository
+// reports what would happen without committing anything.
+func (n *Notebook) Import(ctx context.Context, vocab, idioms []EntryInput, dryRun bool) (ImportResult, error) {
+	for i, entry := range vocab {
+		if err := validateImportEntry(entry); err != nil {
+			return ImportResult{}, fmt.Errorf("vocab entry %d: %w", i+1, err)
+		}
+	}
+	for i, entry := range idioms {
+		if err := validateImportEntry(entry); err != nil {
+			return ImportResult{}, fmt.Errorf("idiom entry %d: %w", i+1, err)
+		}
+	}
+	return n.repo.Import(ctx, vocab, idioms, n.now(), dryRun)
+}
+
+func validateImportEntry(entry EntryInput) error {
+	if strings.TrimSpace(entry.English) == "" {
+		return ErrEmptyEnglish
+	}
+	if strings.TrimSpace(entry.Meaning) == "" {
+		return ErrEmptyMeaning
+	}
+	return nil
 }
 
 // FilterIdioms returns idioms whose English side contains query. Matching is

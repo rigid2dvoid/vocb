@@ -3,6 +3,11 @@
 **Vocabulary & Idiom Capture Buffer** — a keyboard-first terminal notebook for
 English learners.
 
+[![CI](https://github.com/rigid2dvoid/vocb/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rigid2dvoid/vocb/actions/workflows/ci.yml)
+[![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
+[![Go 1.26+](https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&logoColor=white)](https://go.dev/)
+[![Nix flake](https://img.shields.io/badge/Nix-flake-5277C3?logo=nixos&logoColor=white)](flake.nix)
+
 ![vocb demo](docs/assets/demo.gif)
 
 vocb is a small, fast TUI for writing down English words and idioms together
@@ -85,6 +90,33 @@ command layer:
 anywhere are always fixed. Command keys for capture, search, edit, delete,
 mode switching, help, and quit can be changed in the optional config file. See
 [Keybindings and configuration](docs/keybindings.md).
+
+## Capsules
+
+A capsule is a plain-text prompt you hand to an AI assistant so its answer
+comes back in a format vocb can import. Capsules are not data and vocb never
+runs them or talks to an AI; it only reads the file you choose to import.
+
+The project ships one capsule: **[Download capsules.txt](https://raw.githubusercontent.com/rigid2dvoid/vocb/main/capsules/capsules.txt)**.
+It turns notes you already have into an import document. It is one text file
+with no setup. See [how to use it and what it expects](capsules/README.md).
+
+1. Give `capsules.txt` to your AI assistant, then provide your notes.
+2. The assistant returns only `[vocab]` and `[idiom]` sections. It is told to
+   leave your English exactly as written and to use the closest meaning you
+   intended. You remain the editor.
+3. Save the answer as a text file, check it, then preview and import:
+
+   ```sh
+   vocb import --dry-run vocab-import.txt
+   vocb import vocab-import.txt
+   ```
+
+Import only appends entries. Existing Vocab entries are never overwritten:
+exact English duplicates are skipped and reported, while Idiom entries are
+always added. A malformed file aborts the whole import with line numbers.
+There is no review section; every item lands under `[vocab]` or `[idiom]`, and
+you revise what the assistant guessed.
 
 ## Install
 

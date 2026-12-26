@@ -345,6 +345,61 @@ func (s *Store) DeleteIdiom(ctx context.Context, id int64) error {
 	return nil
 }
 
+// Import adds vocab and idiom entries in a single transaction. Exact Vocab
+// duplicates are skipped; idioms are always inserted. A dry run performs the
+// same inserts and rolls the transaction back, giving an accurate preview
+// without changing stored data.
+func (s *Store) Import(ctx context.Context, vocab, idioms []notebook.EntryInput, at time.Time, dryRun bool) (notebook.ImportResult, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return notebook.ImportResult{}, fmt.Errorf("begin import: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	stamp := formatTime(at)
+	var result notebook.ImportResult
+
+	for _, entry := range vocab {
+		res, err := tx.ExecContext(ctx,
+			`INSERT INTO vocab_entries (english, meaning, created_at, updated_at)
+			 VALUES (?, ?, ?, ?)
+			 ON CONFLICT(english) DO NOTHING`,
+			entry.English, entry.Meaning, stamp, stamp,
+		)
+		if err != nil {
+			return notebook.ImportResult{}, fmt.Errorf("import vocab %q: %w", entry.English, err)
+		}
+		affected, err := res.RowsAffected()
+		if err != nil {
+			return notebook.ImportResult{}, fmt.Errorf("inspect vocab import: %w", err)
+		}
+		if affected == 0 {
+			result.VocabSkipped++
+		} else {
+			result.VocabAdded++
+		}
+	}
+
+	for _, entry := range idioms {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO idiom_entries (english, meaning, created_at) VALUES (?, ?, ?)`,
+			entry.English, entry.Meaning, stamp,
+		); err != nil {
+			return notebook.ImportResult{}, fmt.Errorf("import idiom %q: %w", entry.English, err)
+		}
+		result.IdiomsAdded++
+	}
+
+	if dryRun {
+		// The deferred rollback discards every insert.
+		return result, nil
+	}
+	if err := tx.Commit(); err != nil {
+		return notebook.ImportResult{}, fmt.Errorf("commit import: %w", err)
+	}
+	return result, nil
+}
+
 type rowScanner interface {
 	Scan(dest ...any) error
 }
